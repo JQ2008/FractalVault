@@ -1,20 +1,40 @@
-# FractalVault
+# FractalVault v2.0
 
-**Cross-Platform, Zero-Disk, End-to-End Encrypted 4K Fractal Steganography, Plausible Deniability & LAN Streaming Suite**
+![Tests](https://shields.io)
+![Crypto](https://shields.io)
+![Python](https://shields.io)
 
-FractalVault is a systems-engineering and cybersecurity application that hides files or multi-gigabyte directories inside lossless, mathematically evolving Julia set fractal video streams (`FFV1` / `.mkv`) or beams them directly across a local network via TCP sockets with zero intermediate disk overhead.
+**Hardened, Zero-Disk, End-to-End Encrypted 4K Fractal Steganography, Plausible Deniability & Authenticated LAN Streaming Suite**
 
-## Architecture & Key Features
-* **Zero-Disk Producer-Consumer Streaming:** Pipes `tar` + `zstandard` compression through bounded RAM queues (`maxsize=1`) directly into `FFmpeg` (`FFV1` lossless codec), keeping memory usage flat even on multi-gigabyte payloads.
-* **Defense-in-Depth Cryptography:** Derives keys via **PBKDF2-HMAC-SHA256** (600,000 iterations) to encrypt chunks with **AES-256-GCM** and scatter bits pseudo-randomly across RGB channels using a `PCG64` coordinate permutation.
-* **Plausible Deniability (Dual-Volume Mode):** Splits each fractal frame into two disjoint, chaotically shuffled pixel pools—allowing a single video to carry both a harmless decoy file/folder and a real hidden archive under two independent passwords.
-* **Direct LAN Socket Streaming:** Streams live lossless `FFV1` video frames over TCP sockets (`--stream-to` / `--listen`) from Sender RAM to Receiver RAM without writing large `.mkv` containers to disk.
-* **Cross-Platform Desktop GUI & CLI:** Uses **Numba JIT (`@njit(parallel=True)`)** for multi-core Julia set generation and includes a `tkinter` desktop app with real-time throughput (`MB/s`) and ETA countdowns for Linux, Windows, and macOS.
+FractalVault is a systems-engineering and cybersecurity application that hides files or multi-gigabyte directories inside lossless, mathematically evolving Julia set fractal video streams (`FFV1` / `.mkv`) or beams them directly across a local network via mutually authenticated TCP sockets with zero intermediate disk overhead.
 
-## Hardware & Engineering Optimization
-Designed, stress-tested, and optimized on an **HP 250 G3 Notebook PC (Intel Core i3)** running Ubuntu Linux:
-* **Constrained-Memory Architecture:** Solved Out-Of-Memory (OOM) limits during multi-gigabyte 4K and dual-volume encoding by replacing disk temp files with bounded single-chunk ring buffers (`maxsize=1`), limiting FFmpeg worker buffers, and enforcing explicit garbage collection.
-* **CPU Acceleration:** Achieved real-time bitwise packing (`~50+ MB/s` extraction) via vectorized NumPy operations and parallelized fractal rendering with Numba JIT compilation.
+> See [SECURITY.md](SECURITY.md) for the formal Threat Model, cryptographic design rationale, and v1.0 -> v2.0 security hardening changelog.
+
+## v2.0 Security Architecture & Key Features
+* **Memory-Hard Key Derivation & Domain Separation (`Argon2id` + `HKDF-SHA256`):** Derives master secrets via **Argon2id** (`64 MiB` memory cost, `3` iterations, `2` lanes) to resist GPU brute-force attacks, then splits keys via **HKDF-SHA256** into cryptographically isolated subkeys for encryption, `PCG64` pixel scattering, and session binding—backed by zero-filled `bytearray` RAM wiping (`secure_wipe`).
+* **Session & Volume-Bound Authenticated Encryption (`AES-256-GCM`):** Encrypts every chunk with a fresh 96-bit nonce (`os.urandom(12)`) and binds `(session_id + volume_tag + frame_idx)` into **Associated Data (AAD)** to prevent frame reordering, cross-volume swaps, and replay attacks.
+* **Edge-Adaptive Steganography & Cryptographic Chaff:** Uses a Numba-compiled spatial gradient mask (`& 0xFC` upper 6 bits) to prioritize high-chaos fractal boundaries over smooth color bands, while filling 100% of unused carrier capacity with uniform cryptographic chaff (`os.urandom`) to eliminate null-byte capacity leaks.
+* **Plausible Deniability (Dual-Volume Mode):** Partitions each frame into two disjoint, chaotically shuffled pixel pools—carrying both a decoy archive and a hidden archive under independent passwords with identical entropy profiles.
+* **Forward Error Correction & Container Hygiene:** Protects metadata and length headers with **Reed-Solomon FEC (`RSCodec(16)`)**, strips Matroska encoder fingerprints via `FFmpeg` bit-exact flags (`-map_metadata -1 -fflags +bitexact`), and enforces `tarfile` `filter="data"` extraction against path-traversal attacks.
+* **Mutually Authenticated Zero-Disk LAN Streaming:** Streams live `FFV1` frames over TCP (`--stream-to` / `--listen`) protected by an optional **HMAC-SHA256 challenge-response handshake** (`--stream-token`) and strict frame dimension bounds (`<= 7680x4320`).
+* **Cross-Platform Desktop GUI & CLI:** Powered by **Numba JIT (`@njit(parallel=True)`)** and vectorized NumPy operations, complete with a `tkinter` desktop app and live throughput (`MB/s`) + ETA progress reporting.
+
+## Hardware & Engineering Benchmarks
+Designed, stress-tested, and benchmarked on an **HP 250 G3 Notebook PC (Intel Core i3)** running Ubuntu Linux:
+* **Constrained-Memory Streaming Pipeline:** Processes multi-gigabyte 4K and dual-volume payloads with flat RAM usage by piping `tar` + `zstandard` through bounded single-chunk queues (`maxsize=1`), limiting FFmpeg worker threads, and enforcing explicit garbage collection.
+* **JIT & Vectorized Throughput:** Achieves `~50+ MB/s` bitwise extraction via vectorized NumPy channel slicing and parallelized Numba Julia set + edge-gradient computation.
+
+## Automated Security Test Suite (`pytest`)
+FractalVault v2.0 includes an automated security test suite (`tests/test_security.py`) verifying:
+1. **Argon2id + HKDF Domain Separation** (independent AES keys and `PCG64` seeds)
+2. **AES-256-GCM Replay & Tamper Protection** (rejecting frame reordering, decoy/hidden volume swaps, and cross-session replay)
+3. **Edge-Adaptive Embedding & Chaff Entropy** (verifying zero null-byte padding leaks)
+4. **End-to-End Dual-Volume Plausible Deniability & Wrong-Password Rejection**
+
+Run the test suite locally:
+```bash
+pytest -v
+```
 
 ## Installation & Quick Start
 
@@ -66,12 +86,12 @@ python -m src.gui
   ```bash
   python -m src.decoder vault.mkv /path/to/output_folder --password "YourStrongPassword"
   ```
-* **Direct LAN Socket Transfer (Zero-Disk):**
+* **Authenticated Direct LAN Socket Transfer (Zero-Disk):**
   ```bash
   # Receiver:
-  python -m src.decoder /path/to/output_folder --listen 9000 --password "TransferPassword"
+  python -m src.decoder /path/to/output_folder --listen 9000 --password "TransferPassword" --stream-token "SharedSecretToken"
   # Sender:
-  python -m src.encoder /path/to/folder --stream-to <RECEIVER_IP>:9000 --password "TransferPassword"
+  python -m src.encoder /path/to/folder --stream-to <RECEIVER_IP>:9000 --password "TransferPassword" --stream-token "SharedSecretToken"
   ```
 
 ## Development & Author
