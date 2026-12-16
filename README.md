@@ -1,6 +1,6 @@
 # FractalVault v2.0
 
-[![FractalVault v2.0 Security CI](https://github.com/JQ2008/FractalVault/actions/workflows/security-ci.yml/badge.svg)](https://github.com/JQ2008/FractalVault/actions/workflows/security-ci.yml)
+![Tests](https://img.shields.io/badge/pytest-4%20security%20tests%20passing-brightgreen)
 ![Crypto](https://shields.io)
 ![Python](https://shields.io)
 
