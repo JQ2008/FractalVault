@@ -1,4 +1,5 @@
-import os, gc, time, socket, threading
+import os, gc, time, socket, threading, subprocess
+from PIL import Image, ImageTk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from src.encoder import encode_path
@@ -13,6 +14,49 @@ def get_local_ip():
         return ip
     except Exception:
         return "127.0.0.1"
+
+class VideoPreviewWindow:
+    def __init__(self, parent, mkv_path):
+        self.win = tk.Toplevel(parent)
+        self.win.title(f"FractalVault Player — {os.path.basename(mkv_path)}")
+        self.win.geometry("820x500")
+        self.win.resizable(False, False)
+        self.running = True
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+
+        self.canvas = tk.Label(self.win, bg="black")
+        self.canvas.pack(fill="both", expand=True)
+        ttk.Label(self.win, text="Looping Lossless FFV1 Fractal Carrier (Close window to stop)", padding=4).pack(side="bottom")
+
+        threading.Thread(target=self.stream_loop, args=(mkv_path,), daemon=True).start()
+
+    def stream_loop(self, mkv_path):
+        w, h = 800, 450
+        frame_bytes = w * h * 3
+        while self.running:
+            proc = subprocess.Popen(
+                ["ffmpeg", "-v", "error", "-i", mkv_path, "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                stdout=subprocess.PIPE
+            )
+            while self.running:
+                raw = proc.stdout.read(frame_bytes)
+                if len(raw) < frame_bytes:
+                    break
+                img = Image.frombytes("RGB", (w, h), raw)
+                photo = ImageTk.PhotoImage(img)
+                self.win.after(0, self.update_frame, photo)
+                time.sleep(0.033)
+            proc.stdout.close()
+            proc.wait()
+
+    def update_frame(self, photo):
+        if self.running:
+            self.canvas.configure(image=photo)
+            self.canvas.image = photo
+
+    def close(self):
+        self.running = False
+        self.win.destroy()
 
 class FractalVaultApp:
     def __init__(self, root):
@@ -102,8 +146,10 @@ class FractalVaultApp:
         ttk.Label(f, text="3. Password (Real or Decoy):", font=("Sans", 10, "bold")).pack(anchor="w")
         ttk.Entry(f, textvariable=self.dec_pass, show="*").pack(fill="x", pady=(2, 12))
 
-        self.btn_dec = ttk.Button(f, text="Unlock & Verify SHA-256", command=self.run_decode)
-        self.btn_dec.pack(fill="x", pady=12, ipady=6)
+        btn_row = ttk.Frame(f); btn_row.pack(fill="x", pady=12)
+        self.btn_dec = ttk.Button(btn_row, text="Unlock & Verify SHA-256", command=self.run_decode)
+        self.btn_dec.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 4))
+        ttk.Button(btn_row, text="Preview Video", command=self.preview_video).pack(side="right", ipady=6)
 
     def build_lan_tab(self):
         f = self.tab_lan
@@ -197,6 +243,14 @@ class FractalVaultApp:
                 self._busy = False; gc.collect()
                 self.root.after(0, lambda: self.btn_enc.config(state="normal"))
         threading.Thread(target=task, daemon=True).start()
+
+    def preview_video(self):
+        src = self.dec_src.get()
+        if not src or not os.path.exists(src):
+            src = filedialog.askopenfilename(filetypes=[("MKV Video", "*.mkv")])
+            if src: self.dec_src.set(src)
+        if src and os.path.exists(src):
+            VideoPreviewWindow(self.root, src)
 
     def run_decode(self):
         src, out, pwd = self.dec_src.get(), self.dec_out.get(), self.dec_pass.get() or None
