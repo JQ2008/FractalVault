@@ -41,7 +41,7 @@ pytest -v
 ### Linux (Ubuntu / Debian)
 ```bash
 sudo apt update && sudo apt install -y ffmpeg python3-venv python3-tk
-git clone https://github.com
+git clone https://https://github.comJQ2008/FractalVault.git
 cd FractalVault
 python3 -m venv venv
 source venv/bin/activate
@@ -52,7 +52,7 @@ python -m src.gui
 ### Windows (PowerShell)
 ```powershell
 winget install Gyan.FFmpeg
-git clone https://github.com
+git clone https://https://github.comJQ2008/FractalVault.git
 cd FractalVault
 python -m venv venv
 venv\Scripts\activate
@@ -63,7 +63,7 @@ python -m src.gui
 ### macOS (Homebrew)
 ```bash
 brew install ffmpeg
-git clone https://github.com
+git clone https://https://github.comJQ2008/FractalVault.git
 cd FractalVault
 python3 -m venv venv
 source venv/bin/activate
