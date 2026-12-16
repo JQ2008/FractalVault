@@ -1,4 +1,5 @@
-import os, gc, time, socket, threading
+import os, gc, time, socket, threading, subprocess
+from PIL import Image, ImageTk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from src.encoder import encode_path
@@ -14,11 +15,54 @@ def get_local_ip():
     except Exception:
         return "127.0.0.1"
 
+class VideoPreviewWindow:
+    def __init__(self, parent, mkv_path):
+        self.win = tk.Toplevel(parent)
+        self.win.title(f"FractalVault Player — {os.path.basename(mkv_path)}")
+        self.win.geometry("820x500")
+        self.win.resizable(False, False)
+        self.running = True
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+
+        self.canvas = tk.Label(self.win, bg="black")
+        self.canvas.pack(fill="both", expand=True)
+        ttk.Label(self.win, text="Looping Lossless FFV1 Fractal Carrier (Close window to stop)", padding=4).pack(side="bottom")
+
+        threading.Thread(target=self.stream_loop, args=(mkv_path,), daemon=True).start()
+
+    def stream_loop(self, mkv_path):
+        w, h = 800, 450
+        frame_bytes = w * h * 3
+        while self.running:
+            proc = subprocess.Popen(
+                ["ffmpeg", "-v", "error", "-i", mkv_path, "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                stdout=subprocess.PIPE
+            )
+            while self.running:
+                raw = proc.stdout.read(frame_bytes)
+                if len(raw) < frame_bytes:
+                    break
+                img = Image.frombytes("RGB", (w, h), raw)
+                photo = ImageTk.PhotoImage(img)
+                self.win.after(0, self.update_frame, photo)
+                time.sleep(0.033)
+            proc.stdout.close()
+            proc.wait()
+
+    def update_frame(self, photo):
+        if self.running:
+            self.canvas.configure(image=photo)
+            self.canvas.image = photo
+
+    def close(self):
+        self.running = False
+        self.win.destroy()
+
 class FractalVaultApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("FractalVault v1.0 — Fractal Steganography Suite")
-        self.root.geometry("580x560")
+        self.root.title("FractalVault v2.0 — Hardened Fractal Steganography Suite")
+        self.root.geometry("580x610")
         self.root.resizable(False, False)
 
         notebook = ttk.Notebook(root)
@@ -102,8 +146,10 @@ class FractalVaultApp:
         ttk.Label(f, text="3. Password (Real or Decoy):", font=("Sans", 10, "bold")).pack(anchor="w")
         ttk.Entry(f, textvariable=self.dec_pass, show="*").pack(fill="x", pady=(2, 12))
 
-        self.btn_dec = ttk.Button(f, text="Unlock & Verify SHA-256", command=self.run_decode)
-        self.btn_dec.pack(fill="x", pady=12, ipady=6)
+        btn_row = ttk.Frame(f); btn_row.pack(fill="x", pady=12)
+        self.btn_dec = ttk.Button(btn_row, text="Unlock & Verify SHA-256", command=self.run_decode)
+        self.btn_dec.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 4))
+        ttk.Button(btn_row, text="Preview Video", command=self.preview_video).pack(side="right", ipady=6)
 
     def build_lan_tab(self):
         f = self.tab_lan
@@ -113,6 +159,7 @@ class FractalVaultApp:
         self.lan_src = tk.StringVar()
         self.lan_target = tk.StringVar(value="192.168.1.50:9000")
         self.lan_send_pass = tk.StringVar()
+        self.lan_send_token = tk.StringVar()
 
         r1 = ttk.Frame(send_box); r1.pack(fill="x", pady=2)
         ttk.Label(r1, text="File/Folder:", width=12).pack(side="left")
@@ -127,6 +174,10 @@ class FractalVaultApp:
         ttk.Label(r3, text="Password:", width=12).pack(side="left")
         ttk.Entry(r3, textvariable=self.lan_send_pass, show="*").pack(side="left", fill="x", expand=True)
 
+        r3b = ttk.Frame(send_box); r3b.pack(fill="x", pady=2)
+        ttk.Label(r3b, text="Stream Token:", width=12).pack(side="left")
+        ttk.Entry(r3b, textvariable=self.lan_send_token, show="*").pack(side="left", fill="x", expand=True)
+
         self.btn_lan_send = ttk.Button(send_box, text="Beam Live Stream Over Network", command=self.run_lan_send)
         self.btn_lan_send.pack(fill="x", pady=(6, 0))
 
@@ -136,6 +187,7 @@ class FractalVaultApp:
         self.lan_out = tk.StringVar(value=os.path.expanduser("~/Desktop/lan_received"))
         self.lan_port = tk.StringVar(value="9000")
         self.lan_recv_pass = tk.StringVar()
+        self.lan_recv_token = tk.StringVar()
 
         r4 = ttk.Frame(recv_box); r4.pack(fill="x", pady=2)
         ttk.Label(r4, text="Save Folder:", width=12).pack(side="left")
@@ -147,6 +199,10 @@ class FractalVaultApp:
         ttk.Entry(r5, textvariable=self.lan_port, width=10).pack(side="left")
         ttk.Label(r5, text="  Password:").pack(side="left")
         ttk.Entry(r5, textvariable=self.lan_recv_pass, show="*").pack(side="left", fill="x", expand=True, padx=(4, 0))
+
+        r5b = ttk.Frame(recv_box); r5b.pack(fill="x", pady=2)
+        ttk.Label(r5b, text="Stream Token:", width=12).pack(side="left")
+        ttk.Entry(r5b, textvariable=self.lan_recv_token, show="*").pack(side="left", fill="x", expand=True)
 
         self.btn_lan_recv = ttk.Button(recv_box, text="Start Listening for Stream", command=self.run_lan_recv)
         self.btn_lan_recv.pack(fill="x", pady=(6, 0))
@@ -198,6 +254,14 @@ class FractalVaultApp:
                 self.root.after(0, lambda: self.btn_enc.config(state="normal"))
         threading.Thread(target=task, daemon=True).start()
 
+    def preview_video(self):
+        src = self.dec_src.get()
+        if not src or not os.path.exists(src):
+            src = filedialog.askopenfilename(filetypes=[("MKV Video", "*.mkv")])
+            if src: self.dec_src.set(src)
+        if src and os.path.exists(src):
+            VideoPreviewWindow(self.root, src)
+
     def run_decode(self):
         src, out, pwd = self.dec_src.get(), self.dec_out.get(), self.dec_pass.get() or None
         if not src or not out:
@@ -217,14 +281,15 @@ class FractalVaultApp:
 
     def run_lan_send(self):
         src, target, pwd = self.lan_src.get(), self.lan_target.get(), self.lan_send_pass.get() or None
+        tok = self.lan_send_token.get() or None
         if not src or ":" not in target:
             messagebox.showerror("Missing Info", "Select a source and enter Target IP:Port.")
             return
         self.btn_lan_send.config(state="disabled")
-        self.status_var.set(f"Beaming stream to {target}...")
+        self.status_var.set(f"Beaming authenticated stream to {target}...")
         def task():
             try:
-                encode_path(src, target, width=1920, height=1080, password=pwd, stream_mode=True)
+                encode_path(src, target, width=1920, height=1080, password=pwd, stream_mode=True, stream_token=tok)
                 self.root.after(0, lambda: [self.status_var.set("LAN Stream Complete!"), messagebox.showinfo("Sent", f"Stream delivered to {target}")])
             except Exception as e:
                 self.root.after(0, lambda: [self.status_var.set("Stream error."), messagebox.showerror("Error", str(e))])
@@ -234,11 +299,12 @@ class FractalVaultApp:
 
     def run_lan_recv(self):
         out, port_s, pwd = self.lan_out.get(), self.lan_port.get(), self.lan_recv_pass.get() or None
+        tok = self.lan_recv_token.get() or None
         self.btn_lan_recv.config(state="disabled")
         self.status_var.set(f"Listening on port {port_s}...")
         def task():
             try:
-                decode_stream(None, out, password=pwd, listen_port=int(port_s))
+                decode_stream(None, out, password=pwd, listen_port=int(port_s), stream_token=tok)
                 self.root.after(0, lambda: [self.status_var.set("Live stream received & verified!"), messagebox.showinfo("Received", f"Verified & extracted to:\n{out}")])
             except Exception as e:
                 self.root.after(0, lambda: [self.status_var.set("Receive error."), messagebox.showerror("Error", str(e))])
