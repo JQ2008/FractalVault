@@ -30,11 +30,39 @@ FractalVault v2.0 includes an automated security test suite (`tests/test_securit
 2. **AES-256-GCM Replay & Tamper Protection** (rejecting frame reordering, decoy/hidden volume swaps, and cross-session replay)
 3. **Edge-Adaptive Embedding & Chaff Entropy** (verifying zero null-byte padding leaks)
 4. **End-to-End Dual-Volume Plausible Deniability & Wrong-Password Rejection**
+5. **Steganography Capacity & Extract Bounds Checks** (rejects negative or out-of-range reads)
+6. **Reed-Solomon FEC Recovery** (recovers corrupted bytes within `RSCodec(16)` limits)
+7. **LAN Handshake Authentication** (accepts valid `--stream-token`)
+8. **LAN Handshake Token Rejection** (rejects mismatched `--stream-token`)
+9. **LAN Handshake Missing-Token & Unsafe Dimension Guards** (rejects unauthenticated senders and dimensions outside `64..7680`)
 
 Run the test suite locally:
 ```bash
+pip install -r requirements-dev.txt
 pytest -v
 ```
+
+## Quick Demo (Try It in 30 Seconds)
+Create a tiny test folder, hide it inside a fractal `.mkv` video, and extract it back with SHA-256 verification:
+
+```bash
+mkdir -p /tmp/fv_demo_in
+echo "Hello from FractalVault!" > /tmp/fv_demo_in/secret.txt
+
+# 1. Encode (hide folder inside an encrypted Julia-set FFV1 video)
+python -m src.encoder /tmp/fv_demo_in /tmp/fv_demo_vault.mkv --password "DemoPassword123!"
+
+# 2. Decode (unlock and verify SHA-256 integrity)
+python -m src.decoder /tmp/fv_demo_vault.mkv /tmp/fv_demo_out --password "DemoPassword123!"
+
+# 3. Confirm the file matches byte-for-byte
+cat /tmp/fv_demo_out/secret.txt
+
+# 4. Clean up demo files
+rm -rf /tmp/fv_demo_in /tmp/fv_demo_out /tmp/fv_demo_vault.mkv
+```
+
+Prefer the desktop UI? Run `python -m src.gui` after installing `requirements.txt`.
 
 ## Installation & Quick Start
 
