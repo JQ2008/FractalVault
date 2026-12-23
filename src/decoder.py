@@ -3,7 +3,7 @@ import numpy as np
 import zstandard as zstd
 from reedsolo import RSCodec, ReedSolomonError
 from rich.progress import Progress, SpinnerColumn, BarColumn, TransferSpeedColumn, TimeElapsedColumn
-from src.stego_codec import extract_2bit
+from src.stego_codec import extract_2bit, is_prime_sync_frame, compute_sync_anchor
 from src.crypto_engine import derive_keys, derive_session_id, decrypt_chunk
 
 RS_PARITY_BYTES = 16
@@ -138,6 +138,8 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
     is_encrypted = meta.get("encrypted", False)
     pool_seed = meta.get("pool_seed", None)
     dual_mode = bool(meta.get("dual_mode", False))
+    prime_math = bool(meta.get("prime_math", False))
+    vault_seed = int(meta.get("vault_seed", 0))
 
     if is_encrypted and not password:
         raise ValueError("Encrypted FractalVault stream! Supply --password to unlock.")
@@ -154,14 +156,14 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
             vtag = slot_idx if dual_mode else 1
             try:
                 hdr_len = 4 + fec_parity
-                clen = int.from_bytes(_rs_decode(extract_2bit(f1, hdr_len, s, 1, pool_seed, slot_idx, adaptive=adaptive), fec_parity), "big")
+                clen = int.from_bytes(_rs_decode(extract_2bit(f1, hdr_len, s, 1, pool_seed, slot_idx, adaptive=adaptive, prime_affine=prime_math), fec_parity), "big")
                 if clen == 0:
-                    eof_hdr = _rs_decode(extract_2bit(f1, hdr_len * 2, s, 1, pool_seed, slot_idx, adaptive=adaptive)[hdr_len:], fec_parity)
+                    eof_hdr = _rs_decode(extract_2bit(f1, hdr_len * 2, s, 1, pool_seed, slot_idx, adaptive=adaptive, prime_affine=prime_math)[hdr_len:], fec_parity)
                     flen = int.from_bytes(eof_hdr, "big")
-                    fblob = extract_2bit(f1, hdr_len * 2 + flen, s, 1, pool_seed, slot_idx, adaptive=adaptive)[hdr_len * 2:]
+                    fblob = extract_2bit(f1, hdr_len * 2 + flen, s, 1, pool_seed, slot_idx, adaptive=adaptive, prime_affine=prime_math)[hdr_len * 2:]
                     decrypt_chunk(k, 1, fblob, session_id=sid, volume_tag=vtag)
                 else:
-                    blob = extract_2bit(f1, hdr_len + clen, s, 1, pool_seed, slot_idx, adaptive=adaptive)[hdr_len:]
+                    blob = extract_2bit(f1, hdr_len + clen, s, 1, pool_seed, slot_idx, adaptive=adaptive, prime_affine=prime_math)[hdr_len:]
                     decrypt_chunk(k, 1, blob, session_id=sid, volume_tag=vtag)
                 aes_key, scatter_seed, session_id, active_slot, volume_tag, matched = k, s, sid, slot_idx, vtag, True
                 break
@@ -216,15 +218,21 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
     with Progress(SpinnerColumn(), BarColumn(), TransferSpeedColumn(), TimeElapsedColumn()) as progress:
         task = progress.add_task("Receiving & Decrypting v2.0...", total=None)
         while current_frame is not None:
-            clen = int.from_bytes(_rs_decode(extract_2bit(current_frame, hdr_len, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive), fec_parity), "big")
+            sync_off = 16 if (prime_math and is_prime_sync_frame(frame_idx)) else 0
+            if sync_off:
+                got_sync = extract_2bit(current_frame, 16, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)
+                exp_sync = compute_sync_anchor(vault_seed, frame_idx, active_slot if dual_mode else 1)
+                if got_sync != exp_sync:
+                    raise ValueError(f"Prime sync checkpoint mismatch at frame {frame_idx}!")
+            clen = int.from_bytes(_rs_decode(extract_2bit(current_frame, sync_off + hdr_len, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)[sync_off:], fec_parity), "big")
             if clen == 0:
-                eof_hdr = _rs_decode(extract_2bit(current_frame, hdr_len * 2, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive)[hdr_len:], fec_parity)
+                eof_hdr = _rs_decode(extract_2bit(current_frame, sync_off + hdr_len * 2, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)[sync_off + hdr_len:], fec_parity)
                 flen = int.from_bytes(eof_hdr, "big")
-                fblob = extract_2bit(current_frame, hdr_len * 2 + flen, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive)[hdr_len * 2:]
+                fblob = extract_2bit(current_frame, sync_off + hdr_len * 2 + flen, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)[sync_off + hdr_len * 2:]
                 fplain = decrypt_chunk(aes_key, frame_idx, fblob, session_id=session_id, volume_tag=volume_tag) if is_encrypted else fblob
                 expected_hash = json.loads(fplain.decode("utf-8"))["sha256"]
                 break
-            blob = extract_2bit(current_frame, hdr_len + clen, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive)[hdr_len:]
+            blob = extract_2bit(current_frame, sync_off + hdr_len + clen, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)[sync_off + hdr_len:]
             plain = decrypt_chunk(aes_key, frame_idx, blob, session_id=session_id, volume_tag=volume_tag) if is_encrypted else blob
             comp_queue.put(plain)
             frame_idx += 1

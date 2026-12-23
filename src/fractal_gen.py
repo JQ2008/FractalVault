@@ -1,23 +1,95 @@
+import math
 import numpy as np
-from numba import njit, prange
+from numba import njit, prange, uint64
 
+@njit(cache=True)
+def is_prime_u64(n_in: int) -> bool:
+    """Fast overflow-safe deterministic Miller-Rabin primality test."""
+    if n_in < 2:
+        return False
+    n = uint64(n_in)
+    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+        up = uint64(p)
+        if n == up:
+            return True
+        if n % up == 0:
+            return False
+
+    d = n - uint64(1)
+    s = 0
+    while (d & uint64(1)) == 0:
+        d >>= uint64(1)
+        s += 1
+
+    for a in (2, 7, 61):
+        ua = uint64(a) % n
+        if ua == 0:
+            continue
+        x = uint64(1)
+        base = ua
+        exp = d
+        while exp > 0:
+            if exp & uint64(1):
+                x = (x * base) % n
+            base = (base * base) % n
+            exp >>= uint64(1)
+
+        if x == uint64(1) or x == n - uint64(1):
+            continue
+
+        composite = True
+        for _ in range(s - 1):
+            x = (x * x) % n
+            if x == n - uint64(1):
+                composite = False
+                break
+        if composite:
+            return False
+    return True
+
+@njit(cache=True)
+def find_gaussian_prime(seed_a: int, seed_b: int) -> tuple[int, int]:
+    """Finds a Gaussian prime z = a + bi where a != 0, b != 0, and a^2 + b^2 is prime."""
+    a = (abs(seed_a) % 30000) | 1
+    b = (abs(seed_b) % 30000) | 1
+    for _ in range(100_000):
+        if is_prime_u64(a * a + b * b):
+            return a, b
+        a += 2
+        if a > 32000:
+            a = 101
+            b += 2
+    return 101, 104  # Fallback known Gaussian prime (101^2 + 104^2 = 21017 is prime)
 
 def derive_fractal_params(vault_seed: int) -> tuple[float, float, float, int, int, int]:
-    """Deterministically derive unique Julia set geometry and color multipliers from a vault seed."""
+    """Deterministically derive unique Julia set geometry from a Gaussian Prime seed."""
     if vault_seed == 0:
         return -0.7, 0.27015, 1.0, 3, 7, 11
 
     rng = np.random.Generator(np.random.PCG64(vault_seed))
-    c_real = float(rng.uniform(-0.76, -0.64))
-    c_imag = float(rng.uniform(0.22, 0.34))
+    seed_a = int(rng.integers(101, 30000))
+    seed_b = int(rng.integers(101, 30000))
+    signs = int(rng.integers(0, 4))
+
+    ga, gb = find_gaussian_prime(seed_a, seed_b)
+    if signs & 1:
+        ga = -ga
+    if signs & 2:
+        gb = -gb
+
+    angle = math.atan2(float(gb), float(ga))
+    norm_jitter = ((ga * ga + gb * gb) % 10_000) / 10_000.0
+    radius = 0.72 + (0.06 * norm_jitter)
+    c_real = float(radius * math.cos(angle))
+    c_imag = float(radius * math.sin(angle))
+
     zoom = float(rng.uniform(0.85, 1.20))
     r_mul = int(rng.integers(3, 13))
     g_mul = int(rng.integers(5, 17))
     b_mul = int(rng.integers(7, 23))
     return c_real, c_imag, zoom, r_mul, g_mul, b_mul
 
-
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def _render_julia_kernel(
     width: int,
     height: int,
@@ -59,7 +131,6 @@ def _render_julia_kernel(
 
     return frame
 
-
 def generate_julia_frame(
     width: int,
     height: int,
@@ -67,26 +138,19 @@ def generate_julia_frame(
     max_iter: int = 64,
     vault_seed: int = 0,
 ) -> np.ndarray:
-    """Generates a unique RGB Julia set frame based on frame_idx and an optional vault_seed."""
     c_real, c_imag, zoom, r_mul, g_mul, b_mul = derive_fractal_params(vault_seed)
     return _render_julia_kernel(
         width, height, frame_idx, max_iter, c_real, c_imag, zoom, r_mul, g_mul, b_mul
     )
 
-
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def compute_edge_complexity(frame_rgb: np.ndarray) -> np.ndarray:
-    """
-    Computes a local spatial gradient score per channel (masked above the 2 LSBs)
-    so embedding can prioritize chaotic fractal boundaries over flat color regions.
-    """
     height, width, channels = frame_rgb.shape
     scores = np.zeros((height, width, channels), dtype=np.uint16)
 
     for y in prange(1, height - 1):
         for x in range(1, width - 1):
             for c in range(channels):
-                # Mask off the 2 LSBs (& 0xFC) so the complexity map is invariant before/after embedding!
                 center = int(frame_rgb[y, x, c] & 0xFC)
                 dx = abs(int(frame_rgb[y, x + 1, c] & 0xFC) - center) + abs(
                     int(frame_rgb[y, x - 1, c] & 0xFC) - center

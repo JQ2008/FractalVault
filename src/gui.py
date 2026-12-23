@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from src.encoder import encode_path
 from src.decoder import decode_stream
+from src.vault_utils import KeepAwake, verify_vault_integrity
 
 def get_local_ip():
     try:
@@ -89,6 +90,7 @@ class FractalVaultApp:
         self.enc_pass = tk.StringVar()
         self.enc_4k = tk.BooleanVar(value=False)
         self.enc_dual = tk.BooleanVar(value=False)
+        self.enc_opus = tk.BooleanVar(value=False)
         self.decoy_src = tk.StringVar()
         self.decoy_pass = tk.StringVar()
 
@@ -109,6 +111,8 @@ class FractalVaultApp:
         opts = ttk.Frame(f); opts.pack(fill="x", pady=4)
         ttk.Checkbutton(opts, text="4K Resolution (Higher Capacity)", variable=self.enc_4k).pack(side="left")
         ttk.Checkbutton(opts, text="Plausible Deniability (Add Decoy)", variable=self.enc_dual, command=self.toggle_decoy).pack(side="right")
+        opts2 = ttk.Frame(f); opts2.pack(fill="x", pady=(0, 4))
+        ttk.Checkbutton(opts2, text="Opus Ultra-Compact Mode (Shrink Audio 4x-8x in RAM)", variable=self.enc_opus).pack(side="left")
 
         self.decoy_frame = ttk.LabelFrame(f, text="Decoy Volume (Optional)", padding=8)
         ttk.Label(self.decoy_frame, text="Harmless Decoy File or Folder:").pack(anchor="w")
@@ -119,8 +123,11 @@ class FractalVaultApp:
         ttk.Label(self.decoy_frame, text="Decoy Password:").pack(anchor="w")
         ttk.Entry(self.decoy_frame, textvariable=self.decoy_pass, show="*").pack(fill="x", pady=2)
 
-        self.btn_enc = ttk.Button(f, text="Generate Encrypted Fractal Video", command=self.run_encode)
-        self.btn_enc.pack(fill="x", pady=12, ipady=6)
+        enc_row = ttk.Frame(f); enc_row.pack(fill="x", pady=12)
+        self.btn_enc = ttk.Button(enc_row, text="Generate Encrypted Fractal Video", command=self.run_encode)
+        self.btn_enc.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 4))
+        self.btn_cancel = ttk.Button(enc_row, text="Cancel", command=self.cancel_encode, state="disabled")
+        self.btn_cancel.pack(side="right", ipady=6)
 
     def toggle_decoy(self):
         if self.enc_dual.get():
@@ -149,6 +156,8 @@ class FractalVaultApp:
         btn_row = ttk.Frame(f); btn_row.pack(fill="x", pady=12)
         self.btn_dec = ttk.Button(btn_row, text="Unlock & Verify SHA-256", command=self.run_decode)
         self.btn_dec.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 4))
+        self.btn_verify = ttk.Button(btn_row, text="Verify Vault", command=self.run_verify)
+        self.btn_verify.pack(side="right", ipady=6, padx=(4, 0))
         ttk.Button(btn_row, text="Preview Video", command=self.preview_video).pack(side="right", ipady=6)
 
     def build_lan_tab(self):
@@ -241,17 +250,53 @@ class FractalVaultApp:
         w, h = (3840, 2160) if self.enc_4k.get() else (1920, 1080)
         d_src = self.decoy_src.get() if self.enc_dual.get() else None
         d_pwd = self.decoy_pass.get() if self.enc_dual.get() else None
+        self._cancel_requested = False
         self.btn_enc.config(state="disabled")
+        self.btn_cancel.config(state="normal")
         self.status_var.set("Starting encryption & calculating ETA...")
+        def cancel_aware_cb(done, total):
+            if getattr(self, "_cancel_requested", False):
+                raise InterruptedError("Encoding cancelled by user.")
+            self.make_eta_cb("Locking")(done, total)
         def task():
             try:
-                encode_path(src, out, width=w, height=h, password=pwd, decoy_path=d_src, decoy_password=d_pwd, progress_cb=self.make_eta_cb("Locking"))
+                use_opus = self.enc_opus.get()
+                with KeepAwake():
+                    encode_path(src, out, width=w, height=h, password=pwd, decoy_path=d_src, decoy_password=d_pwd, progress_cb=cancel_aware_cb, opus_compact=use_opus)
                 self.root.after(0, lambda: [self.status_var.set("Done! Fractal video created."), messagebox.showinfo("Success", f"Saved to:\n{out}")])
+            except InterruptedError:
+                if os.path.exists(out):
+                    try: os.remove(out)
+                    except OSError: pass
+                self.root.after(0, lambda: [self.status_var.set("Encoding cancelled and partial file cleaned up."), messagebox.showwarning("Cancelled", "Encoding stopped cleanly.")])
             except Exception as e:
                 self.root.after(0, lambda: [self.status_var.set("Encoding failed."), messagebox.showerror("Error", str(e))])
             finally:
                 self._busy = False; gc.collect()
-                self.root.after(0, lambda: self.btn_enc.config(state="normal"))
+                self.root.after(0, lambda: [self.btn_enc.config(state="normal"), self.btn_cancel.config(state="disabled")])
+        threading.Thread(target=task, daemon=True).start()
+
+    def cancel_encode(self):
+        self._cancel_requested = True
+        self.status_var.set("Cancelling after current frame...")
+        self.btn_cancel.config(state="disabled")
+
+    def run_verify(self):
+        src, pwd = self.dec_src.get(), self.dec_pass.get() or None
+        if not src or not os.path.exists(src):
+            messagebox.showerror("Missing Info", "Select a .mkv vault file to verify.")
+            return
+        self.btn_verify.config(state="disabled")
+        self.btn_dec.config(state="disabled")
+        self.status_var.set("Running dry-run vault integrity check...")
+        def task():
+            try:
+                verify_vault_integrity(src, password=pwd, progress_cb=self.make_eta_cb("Verifying"))
+                self.root.after(0, lambda: [self.status_var.set("Vault Verified 100% Intact!"), messagebox.showinfo("Vault Healthy", "All Reed-Solomon blocks, prime sync frames, AES-GCM tags, and SHA-256 hashes verified!")])
+            except Exception as e:
+                self.root.after(0, lambda: [self.status_var.set("Verification failed!"), messagebox.showerror("Verification Failed", str(e))])
+            finally:
+                self.root.after(0, lambda: [self.btn_verify.config(state="normal"), self.btn_dec.config(state="normal")])
         threading.Thread(target=task, daemon=True).start()
 
     def preview_video(self):

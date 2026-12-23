@@ -122,5 +122,8 @@ python -m src.gui
   python -m src.encoder /path/to/folder --stream-to <RECEIVER_IP>:9000 --password "TransferPassword" --stream-token "SharedSecretToken"
   ```
 
-## Development & Author
-Designed, tested, and verified on Ubuntu Linux (HP 250 G3 / Intel Core i3) by **JQ2008**, built with AI pair-programming assistance from Google Gemini.
+---
+
+## Development Environment & AI Collaboration
+* **Benchmark & Development Hardware:** Built, profiled, and stress-tested on an **HP 250 G3 Notebook PC (Intel Core i3)** running Windows and Ubuntu Linux—driving the 16 MB sequential I/O buffering, multi-slice `FFV1` threading, and Numba JIT optimizations needed to sustain multi-gigabyte 1080p/4K encodes on modest dual-core laptop hardware.
+* **AI Collaboration Disclosure:** Developed with architectural brainstorming, systems profiling analysis, and code-review assistance from **Google AI**.
