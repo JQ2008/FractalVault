@@ -1,8 +1,8 @@
 # FractalVault v2.0
 
-![Tests](https://img.shields.io/badge/pytest-4%20security%20tests%20passing-brightgreen)
-![Crypto](https://shields.io)
-![Python](https://shields.io)
+![Tests](https://img.shields.io/badge/pytest-9%20security%20tests%20passing-brightgreen)
+![Crypto](https://img.shields.io/badge/crypto-Argon2id%20%2B%20AES--256--GCM-blue)
+![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 
 **Hardened, Zero-Disk, End-to-End Encrypted 4K Fractal Steganography, Plausible Deniability & Authenticated LAN Streaming Suite**
 
@@ -41,7 +41,7 @@ pytest -v
 ### Linux (Ubuntu / Debian)
 ```bash
 sudo apt update && sudo apt install -y ffmpeg python3-venv python3-tk
-git clone https://https://github.comJQ2008/FractalVault.git
+git clone https://github.com/JQ2008/FractalVault.git
 cd FractalVault
 python3 -m venv venv
 source venv/bin/activate
@@ -52,7 +52,7 @@ python -m src.gui
 ### Windows (PowerShell)
 ```powershell
 winget install Gyan.FFmpeg
-git clone https://https://github.comJQ2008/FractalVault.git
+git clone https://github.com/JQ2008/FractalVault.git
 cd FractalVault
 python -m venv venv
 venv\Scripts\activate
@@ -63,7 +63,7 @@ python -m src.gui
 ### macOS (Homebrew)
 ```bash
 brew install ffmpeg
-git clone https://https://github.comJQ2008/FractalVault.git
+git clone https://github.com/JQ2008/FractalVault.git
 cd FractalVault
 python3 -m venv venv
 source venv/bin/activate

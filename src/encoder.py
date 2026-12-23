@@ -12,16 +12,21 @@ MAX_STREAM_DIM = 7680
 def _rs_encode(data: bytes) -> bytes:
     return bytes(RSCodec(RS_PARITY_BYTES).encode(data))
 
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("Listener closed connection during handshake.")
+        buf.extend(chunk)
+    return bytes(buf)
+
 def _perform_client_handshake(sock: socket.socket, width: int, height: int, stream_token: str | None) -> None:
+    sock.settimeout(30)
     client_nonce = os.urandom(16)
     has_auth = 1 if stream_token else 0
     sock.sendall(b"FV2H" + has_auth.to_bytes(1, "big") + client_nonce)
-    resp = b""
-    while len(resp) < 48:
-        chunk = sock.recv(48 - len(resp))
-        if not chunk:
-            raise ConnectionError("Listener closed connection during handshake.")
-        resp += chunk
+    resp = _recv_exact(sock, 48)
     server_nonce = resp[:16]
     server_mac = resp[16:48]
     if stream_token:

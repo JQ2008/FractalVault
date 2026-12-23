@@ -11,7 +11,7 @@
 * **LAN Eavesdropping, Port Flooding & Path Traversal:** Mitigated via a **mutual HMAC-SHA256 challenge-response handshake** (`--stream-token`), strict frame dimension bounds (`<= 7680x4320`), socket timeouts, Reed-Solomon forward error correction (`RSCodec(16)`), and `tarfile` `filter="data"` extraction.
 
 ### Out-of-Scope Threats
-* **Compromised Host OS / Keyloggers:** FractalVault overwrites mutable `bytearray` key buffers in memory (`secure_wipe`), but cannot protect plaintext while actively processed on a malware-infected machine.
+* **Compromised Host OS / Keyloggers & Python Memory Copies:** FractalVault overwrites mutable `bytearray` key buffers in memory (`secure_wipe`), but cannot guarantee zero residual copies of immutable Python `str`/`bytes` objects (such as password strings) or protect plaintext on a malware-infected host.
 * **Active Deep Steganalysis ML Classifiers:** While edge-adaptive embedding and chaff padding defeat first-order statistical tests (Chi-Square / histogram analysis), specialized neural steganalysis trained specifically on Julia-set `FFV1` streams is outside the scope of a 2-bit spatial LSB codec.
 
 ## 2. v1.0 → v2.0 Security Hardening Changelog

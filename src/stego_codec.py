@@ -4,11 +4,10 @@ from src.fractal_gen import compute_edge_complexity
 
 
 def frame_capacity_bytes(
-    width: int, height: int, bits_per_channel: int = 2, dual_node: bool = False, dual_mode: bool = False
+    width: int, height: int, bits_per_channel: int = 2, dual_mode: bool = False
 ) -> int:
-    is_dual = dual_node or dual_mode
     total = (width * height * 3 * bits_per_channel) // 8
-    return total // 2 if is_dual else total
+    return total // 2 if dual_mode else total
 
 
 def get_pool_indices(total_channels: int, pool_seed: int, frame_idx: int, slot: int) -> np.ndarray:
@@ -90,8 +89,11 @@ def extract_2bit(
     adaptive: bool = True,
 ) -> bytes:
     flat = frame_rgb.ravel()
-    needed = num_bytes * 4
     dual = pool_seed is not None
+    cap = frame_capacity_bytes(frame_rgb.shape[1], frame_rgb.shape[0], 2, dual_mode=dual)
+    if num_bytes < 0 or num_bytes > cap:
+        raise ValueError(f"Requested {num_bytes}B exceeds slot capacity ({cap}B).")
+    needed = num_bytes * 4
 
     pool = get_pool_indices(len(flat), pool_seed, frame_idx, slot) if dual else None
     target = _order_channels(frame_rgb, pool, scatter_seed, frame_idx, adaptive=adaptive)

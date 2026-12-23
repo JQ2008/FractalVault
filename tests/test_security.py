@@ -91,3 +91,119 @@ def test_end_to_end_dual_volume_and_wrong_password(tmp_path):
     decode_stream(str(vault_mkv), str(real_out), password="HiddenVolumePass!")
     assert (real_out / "hidden_research.txt").read_text() == "Confidential cryptography research notes."
     assert not (real_out / "public_notes.txt").exists()
+
+
+def test_stego_capacity_and_extract_bounds():
+    import numpy as np
+    from src.stego_codec import frame_capacity_bytes, extract_2bit
+
+    cap_single = frame_capacity_bytes(64, 64, bits_per_channel=2, dual_mode=False)
+    cap_dual = frame_capacity_bytes(64, 64, bits_per_channel=2, dual_mode=True)
+    assert cap_single == (64 * 64 * 3 * 2) // 8
+    assert cap_dual == cap_single // 2
+
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+    with pytest.raises(ValueError):
+        extract_2bit(frame, -1)
+    with pytest.raises(ValueError):
+        extract_2bit(frame, cap_single + 1)
+
+
+def test_rs_fec_recovers_corrupted_bytes():
+    from src.encoder import _rs_encode
+    from src.decoder import _rs_decode
+
+    payload = b"FractalVault FEC check payload 123456"
+    encoded = bytearray(_rs_encode(payload))
+    # Flip 8 bytes (within RSCodec(16) error correction limit)
+    for i in range(0, 16, 2):
+        encoded[i] ^= 0xFF
+    assert _rs_decode(bytes(encoded)) == payload
+
+
+def test_lan_handshake_valid_token():
+    import socket, threading
+    from src.encoder import _perform_client_handshake
+    from src.decoder import _perform_server_handshake
+
+    c_sock, s_sock = socket.socketpair()
+    result = {}
+    def server():
+        result["dims"] = _perform_server_handshake(s_sock, "test-token-123")
+    t = threading.Thread(target=server)
+    t.start()
+    try:
+        _perform_client_handshake(c_sock, 128, 128, "test-token-123")
+        t.join(timeout=5)
+    finally:
+        c_sock.close()
+        s_sock.close()
+    assert result["dims"] == (128, 128)
+
+
+def test_lan_handshake_wrong_token_rejected():
+    import socket, threading
+    from src.encoder import _perform_client_handshake
+    from src.decoder import _perform_server_handshake
+
+    c_sock, s_sock = socket.socketpair()
+    server_err = {}
+    def server():
+        try:
+            _perform_server_handshake(s_sock, "right-token")
+        except Exception as e:
+            server_err["exc"] = e
+    t = threading.Thread(target=server)
+    t.start()
+    try:
+        with pytest.raises(PermissionError):
+            _perform_client_handshake(c_sock, 128, 128, "wrong-token")
+        t.join(timeout=5)
+    finally:
+        c_sock.close()
+        s_sock.close()
+
+
+def test_lan_handshake_missing_token_and_unsafe_dims():
+    import socket, threading
+    from src.encoder import _perform_client_handshake
+    from src.decoder import _perform_server_handshake
+
+    # Missing token when listener requires one
+    c_sock, s_sock = socket.socketpair()
+    err = {}
+    def server_no_tok():
+        try:
+            _perform_server_handshake(s_sock, "required-token")
+        except Exception as e:
+            err["exc"] = e
+    t = threading.Thread(target=server_no_tok)
+    t.start()
+    try:
+        try:
+            _perform_client_handshake(c_sock, 128, 128, None)
+        except Exception:
+            pass
+        t.join(timeout=5)
+    finally:
+        c_sock.close()
+        s_sock.close()
+    assert isinstance(err.get("exc"), PermissionError)
+
+    # Unsafe dimensions rejected
+    c_sock, s_sock = socket.socketpair()
+    err2 = {}
+    def server_bad_dims():
+        try:
+            _perform_server_handshake(s_sock, None)
+        except Exception as e:
+            err2["exc"] = e
+    t2 = threading.Thread(target=server_bad_dims)
+    t2.start()
+    try:
+        _perform_client_handshake(c_sock, 16, 16, None)
+        t2.join(timeout=5)
+    finally:
+        c_sock.close()
+        s_sock.close()
+    assert isinstance(err2.get("exc"), ValueError)
