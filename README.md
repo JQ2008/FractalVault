@@ -11,7 +11,7 @@ FractalVault is a systems-engineering and cybersecurity application that hides f
 > See [SECURITY.md](SECURITY.md) for the formal Threat Model, cryptographic design rationale, and v1.0 -> v2.0 security hardening changelog.
 
 ## v2.0 Security Architecture & Key Features
-* **Memory-Hard Key Derivation & Domain Separation (`Argon2id` + `HKDF-SHA256`):** Derives master secrets via **Argon2id** (`64 MiB` memory cost, `3` iterations, `2` lanes) to resist GPU brute-force attacks, then splits keys via **HKDF-SHA256** into cryptographically isolated subkeys for encryption, `PCG64` pixel scattering, and session binding—backed by zero-filled `bytearray` RAM wiping (`secure_wipe`).
+* **Memory-Hard Key Derivation & Domain Separation (`Argon2id` + `HKDF-SHA256`):** Derives master secrets via **Argon2id** (`64 MiB` memory cost, `3` iterations, `2` lanes) to resist GPU brute-force attacks, then splits keys via **HKDF-SHA256** into cryptographically isolated subkeys for encryption, `ChaCha20 CSPRNG` pixel scattering, and session binding—backed by zero-filled `bytearray` RAM wiping (`secure_wipe`).
 * **Session & Volume-Bound Authenticated Encryption (`AES-256-GCM`):** Encrypts every chunk with a fresh 96-bit nonce (`os.urandom(12)`) and binds `(session_id + volume_tag + frame_idx)` into **Associated Data (AAD)** to prevent frame reordering, cross-volume swaps, and replay attacks.
 * **Edge-Adaptive Steganography & Cryptographic Chaff:** Uses a Numba-compiled spatial gradient mask (`& 0xFC` upper 6 bits) to prioritize high-chaos fractal boundaries over smooth color bands, while filling 100% of unused carrier capacity with uniform cryptographic chaff (`os.urandom`) to eliminate null-byte capacity leaks.
 * **Plausible Deniability (Dual-Volume Mode):** Partitions each frame into two disjoint, chaotically shuffled pixel pools—carrying both a decoy archive and a hidden archive under independent passwords with identical entropy profiles.
@@ -26,7 +26,7 @@ Designed, stress-tested, and benchmarked on an **HP 250 G3 Notebook PC (Intel Co
 
 ## Automated Security Test Suite (`pytest`)
 FractalVault v2.0 includes an automated security test suite (`tests/test_security.py`) verifying:
-1. **Argon2id + HKDF Domain Separation** (independent AES keys and `PCG64` seeds)
+1. **Argon2id + HKDF Domain Separation** (independent AES keys and `ChaCha20 CSPRNG` seeds)
 2. **AES-256-GCM Replay & Tamper Protection** (rejecting frame reordering, decoy/hidden volume swaps, and cross-session replay)
 3. **Edge-Adaptive Embedding & Chaff Entropy** (verifying zero null-byte padding leaks)
 4. **End-to-End Dual-Volume Plausible Deniability & Wrong-Password Rejection**

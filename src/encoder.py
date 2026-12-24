@@ -107,16 +107,16 @@ def encode_path(input_path: str, output_target: str, width: int = 1920, height: 
         raise ValueError("Dual-volume mode requires both --password and --decoy-password!")
 
     vault_seed = int.from_bytes(os.urandom(8), "big")
-    pool_seed = int.from_bytes(os.urandom(8), "big") if dual_mode else None
+    pool_seed = None
     salt_real = os.urandom(16) if password else None
     key_real, seed_real = derive_keys(password, salt_real) if password else (None, None)
     sid_real = derive_session_id(key_real, salt_real) if password else b""
-    salt_decoy = os.urandom(16) if dual_mode else None
+    salt_decoy = os.urandom(16) if password else None
     key_decoy, seed_decoy = derive_keys(decoy_password, salt_decoy) if dual_mode else (None, None)
     sid_decoy = derive_session_id(key_decoy, salt_decoy) if dual_mode else b""
 
     overhead = 4 + 16 + RS_PARITY_BYTES + (28 if password else 0)
-    payload_cap = frame_capacity_bytes(width, height, 2, dual_mode=dual_mode) - overhead
+    payload_cap = frame_capacity_bytes(width, height, 2, dual_mode=True) - overhead
     q_real, stats_real, t_real = start_stream_producer(input_path, payload_cap, opus_compact=opus_compact, opus_bitrate=opus_bitrate)
     q_decoy, stats_decoy, t_decoy = start_stream_producer(decoy_path, payload_cap) if dual_mode else (None, None, None)
 
@@ -163,12 +163,12 @@ def encode_path(input_path: str, output_target: str, width: int = 1920, height: 
     header_raw = json.dumps({
         "magic": "FRACTALVAULT", "version": "2.1", "prime_math": True, "width": width, "height": height,
         "vault_seed": vault_seed, "adaptive": True, "fec_parity": RS_PARITY_BYTES,
-        "encrypted": bool(password), "dual_mode": dual_mode, "pool_seed": pool_seed,
-        "salts": [salt_decoy.hex(), salt_real.hex()] if dual_mode else ([salt_real.hex()] if salt_real else [])
+        "encrypted": bool(password),
+        "salts": [salt_decoy.hex(), salt_real.hex()] if password else []
     }).encode("utf-8")
     header_fec = _rs_encode(header_raw)
     header_len_fec = _rs_encode(len(header_raw).to_bytes(4, "big"))
-    embed_2bit(f0, header_len_fec + header_fec, adaptive=False)
+    embed_2bit(f0, header_len_fec + header_fec, adaptive=False, use_slots=False)
     proc.stdin.write(f0.tobytes())
 
     total_est = max(1, _get_size(input_path) + _get_size(decoy_path))
@@ -181,6 +181,8 @@ def encode_path(input_path: str, output_target: str, width: int = 1920, height: 
         task = progress.add_task(f"Beaming LAN Stream -> {output_target}" if stream_mode else "Encoding v2.0...", total=None)
         while not (real_eof_sent and decoy_eof_sent):
             frame = generate_julia_frame(width, height, frame_idx, vault_seed=vault_seed)
+            if not dual_mode:
+                embed_2bit(frame, b"", None, frame_idx, None, slot=0, adaptive=True, prime_affine=True, use_slots=True)
             if dual_mode and not decoy_eof_sent:
                 c_dec = q_decoy.get() if not decoy_done else None
                 if c_dec is not None:

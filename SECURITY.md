@@ -20,3 +20,7 @@
 * Added **Numba-accelerated edge-complexity masking** to prioritize chaotic fractal boundaries over flat color gradients.
 * Added **Reed-Solomon FEC (`16` parity bytes)** to Frame 0 metadata and chunk length headers.
 * Added **mutual HMAC-SHA256 LAN stream authentication** and fixed a multi-threaded socket read race condition in `decoder.py`.
+
+## v2.1.0 Security Hardening Changelog
+* **Plausible Deniability Metadata Isolation (`src/encoder.py`, `src/decoder.py`, `src/stego_codec.py`):** Removed `dual_mode` and `pool_seed` from Frame 0's unencrypted JSON header and standardized every encrypted vault to emit two 16-byte salts (using an indistinguishable `os.urandom(16)` dummy salt in single-volume mode) alongside deterministic half-frame slot partitioning + full-slot cryptographic chaff. Single-volume and dual-volume `.mkv` containers are now externally indistinguishable.
+* **CSPRNG Replacement (`src/crypto_engine.py`, `src/fractal_gen.py`):** Replaced non-cryptographic `PCG64` generators with HKDF-derived 128-bit seeds driving **ChaCha20** keystream permutations and **BLAKE2b** Julia constant derivation.

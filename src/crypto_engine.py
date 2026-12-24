@@ -1,11 +1,13 @@
 import os
 import hmac
+import struct
 import hashlib
 import numpy as np
 from argon2.low_level import hash_secret_raw, Type
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
 
 # Tuned for Intel Core i3: 64 MiB memory cost, 3 iterations, 2 parallel lanes
 ARGON2_TIME_COST = 3
@@ -34,7 +36,7 @@ def _hkdf_expand(master_key: bytes, info: bytes, length: int) -> bytes:
 
 def derive_keys(password: str, salt: bytes) -> tuple[bytes, int]:
     """
-    Derive a 256-bit AES key and an independent 64-bit PCG64 scatter seed
+    Derive a 256-bit AES key and an independent 128-bit CSPRNG scatter seed
     using Argon2id + HKDF-SHA256 domain separation.
     """
     pwd_buf = bytearray(password.encode("utf-8"))
@@ -52,7 +54,7 @@ def derive_keys(password: str, salt: bytes) -> tuple[bytes, int]:
         master_buf = bytearray(raw_master)
 
         aes_key = _hkdf_expand(bytes(master_buf), b"fractalvault-v2-aes-gcm", 32)
-        scatter_bytes = _hkdf_expand(bytes(master_buf), b"fractalvault-v2-pcg64-seed", 8)
+        scatter_bytes = _hkdf_expand(bytes(master_buf), b"fractalvault-v2-csprng-seed", 16)
         scatter_seed = int.from_bytes(scatter_bytes, "big")
 
         return aes_key, scatter_seed
@@ -107,9 +109,21 @@ def decrypt_chunk(
 
 
 def get_scatter_indices(total_channels: int, scatter_seed: int, frame_idx: int) -> np.ndarray:
-    """Generate a deterministic chaotic pixel-channel permutation via PCG64."""
-    rng = np.random.Generator(np.random.PCG64([scatter_seed, frame_idx]))
-    return rng.permutation(total_channels)
+    """
+    Generate a cryptographically secure chaotic pixel-channel permutation
+    using ChaCha20 keystream key-sorting (replaces statistical PCG64).
+    """
+    key = hashlib.blake2b(
+        scatter_seed.to_bytes(16, "big") + struct.pack("<Q", frame_idx),
+        digest_size=32,
+        person=b"FV_ChaChaPerm",
+    ).digest()
+    nonce = b"\x00" * 16
+    cipher = Cipher(algorithms.ChaCha20(key, nonce), mode=None)
+    encryptor = cipher.encryptor()
+    stream = encryptor.update(b"\x00" * (total_channels * 8))
+    keys = np.frombuffer(stream, dtype=np.uint64)
+    return np.argsort(keys, kind="stable")
 
 
 def generate_chaff(length: int) -> bytes:

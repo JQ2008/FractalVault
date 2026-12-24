@@ -66,10 +66,16 @@ def derive_fractal_params(vault_seed: int) -> tuple[float, float, float, int, in
     if vault_seed == 0:
         return -0.7, 0.27015, 1.0, 3, 7, 11
 
-    rng = np.random.Generator(np.random.PCG64(vault_seed))
-    seed_a = int(rng.integers(101, 30000))
-    seed_b = int(rng.integers(101, 30000))
-    signs = int(rng.integers(0, 4))
+    import hashlib, struct
+    cs_bytes = hashlib.blake2b(
+        vault_seed.to_bytes(16, "big", signed=False),
+        digest_size=24,
+        person=b"FV_JuliaCSPRNG",
+    ).digest()
+    r1, r2, r3, r4, r5 = struct.unpack("<IIIIQ", cs_bytes)
+    seed_a = 101 + (r1 % 29899)
+    seed_b = 101 + (r2 % 29899)
+    signs = r3 & 3
 
     ga, gb = find_gaussian_prime(seed_a, seed_b)
     if signs & 1:
@@ -83,10 +89,10 @@ def derive_fractal_params(vault_seed: int) -> tuple[float, float, float, int, in
     c_real = float(radius * math.cos(angle))
     c_imag = float(radius * math.sin(angle))
 
-    zoom = float(rng.uniform(0.85, 1.20))
-    r_mul = int(rng.integers(3, 13))
-    g_mul = int(rng.integers(5, 17))
-    b_mul = int(rng.integers(7, 23))
+    zoom = 0.85 + 0.35 * ((r4 % 100_000) / 100_000.0)
+    r_mul = 3 + ((r5 >> 0) % 10)
+    g_mul = 5 + ((r5 >> 16) % 12)
+    b_mul = 7 + ((r5 >> 32) % 16)
     return c_real, c_imag, zoom, r_mul, g_mul, b_mul
 
 @njit(parallel=True, fastmath=True, cache=True)

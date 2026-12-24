@@ -18,7 +18,7 @@ def test_argon2id_hkdf_domain_separation():
     aes_key, scatter_seed = ce.derive_keys("StrongCollegePass2026!", salt)
     assert len(aes_key) == 32
     assert isinstance(scatter_seed, int)
-    assert aes_key != scatter_seed.to_bytes(8, "big").ljust(32, b"\x00")
+    assert aes_key != scatter_seed.to_bytes(16, "big").ljust(32, b"\x00")
 
 
 def test_frame_and_session_aad_replay_protection():

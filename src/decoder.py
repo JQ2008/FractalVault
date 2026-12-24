@@ -124,10 +124,10 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
             buf.extend(chunk)
         return np.frombuffer(bytes(buf), dtype=np.uint8).reshape((height, width, 3))
 
-    raw_hlen = extract_2bit(f0, 4 + RS_PARITY_BYTES, adaptive=False)
+    raw_hlen = extract_2bit(f0, 4 + RS_PARITY_BYTES, adaptive=False, use_slots=False)
     raw_meta_len = int.from_bytes(_rs_decode(raw_hlen, RS_PARITY_BYTES), "big")
     fec_total_len = raw_meta_len + ((raw_meta_len + 238) // 239) * RS_PARITY_BYTES
-    raw_meta = extract_2bit(f0, 4 + RS_PARITY_BYTES + fec_total_len, adaptive=False)[4 + RS_PARITY_BYTES:]
+    raw_meta = extract_2bit(f0, 4 + RS_PARITY_BYTES + fec_total_len, adaptive=False, use_slots=False)[4 + RS_PARITY_BYTES:]
     meta = json.loads(_rs_decode(raw_meta, RS_PARITY_BYTES).decode("utf-8"))
 
     if meta.get("magic") != "FRACTALVAULT":
@@ -153,7 +153,7 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
         for slot_idx, salt in enumerate(salts):
             k, s = derive_keys(password, salt)
             sid = derive_session_id(k, salt)
-            vtag = slot_idx if dual_mode else 1
+            vtag = slot_idx if len(salts) == 2 else 1
             try:
                 hdr_len = 4 + fec_parity
                 clen = int.from_bytes(_rs_decode(extract_2bit(f1, hdr_len, s, 1, pool_seed, slot_idx, adaptive=adaptive, prime_affine=prime_math), fec_parity), "big")
@@ -221,7 +221,7 @@ def decode_stream(source_input: str, output_dir: str, password: str = None, list
             sync_off = 16 if (prime_math and is_prime_sync_frame(frame_idx)) else 0
             if sync_off:
                 got_sync = extract_2bit(current_frame, 16, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)
-                exp_sync = compute_sync_anchor(vault_seed, frame_idx, active_slot if dual_mode else 1)
+                exp_sync = compute_sync_anchor(vault_seed, frame_idx, active_slot if is_encrypted else 1)
                 if got_sync != exp_sync:
                     raise ValueError(f"Prime sync checkpoint mismatch at frame {frame_idx}!")
             clen = int.from_bytes(_rs_decode(extract_2bit(current_frame, sync_off + hdr_len, scatter_seed, frame_idx, pool_seed, active_slot, adaptive=adaptive, prime_affine=prime_math)[sync_off:], fec_parity), "big")
